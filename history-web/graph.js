@@ -22,6 +22,9 @@
   const selBar = document.getElementById('selbar');
   const selCount = document.getElementById('selcount');
   const groupMenu = document.getElementById('groupMenu');
+  const importBtn = document.getElementById('importBtn');
+  const importMenu = document.getElementById('importMenu');
+  const toastEl = document.getElementById('toast');
 
   let nodes = {};
   let groups = {};
@@ -671,6 +674,52 @@
     });
   }
 
+  // ---- 過去の履歴の読み込み ----
+
+  let toastTimer = 0;
+  function toast(text, ms = 5000) {
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    if (ms) toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms);
+  }
+
+  importBtn.addEventListener('click', () => {
+    groupMenu.hidden = true;
+    importMenu.hidden = !importMenu.hidden;
+  });
+  importMenu.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-days]');
+    if (!b) return;
+    importMenu.hidden = true;
+    if (!EXT) {
+      toast('過去の履歴の読み込みは、拡張機能として開いたときだけ使えます。');
+      return;
+    }
+    const label = b.textContent;
+    importBtn.disabled = true;
+    toast(`${label}の履歴を読み込んでいます…`, 0);
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'importHistory', days: Number(b.dataset.days) });
+      if (!r) throw new Error('no result');
+      let text = r.added ? `${label}の履歴から ${r.added} ページを追加しました。` : `${label}の履歴に、新しく追加するページはありませんでした。`;
+      if (r.limited) text += ` 訪問が ${r.total} 件と多いため、新しい方から 2000 件までを対象にしました。`;
+      toast(text);
+      if (r.added) {
+        await loadData();
+        render();
+        fitAll();
+      }
+    } catch (_) {
+      toast('履歴を読み込めませんでした。');
+    } finally {
+      importBtn.disabled = false;
+    }
+  });
+  addEventListener('pointerdown', (e) => {
+    if (!importMenu.hidden && !e.target.closest('#importMenu, #importBtn')) importMenu.hidden = true;
+  }, true);
+
   document.getElementById('latest').addEventListener('click', () => {
     const id = recentId();
     if (id) centerOn(id, 1);
@@ -692,6 +741,7 @@
     if (e.target.closest && e.target.closest('input, textarea')) return;
     if (e.key === 'Escape') {
       groupMenu.hidden = true;
+      importMenu.hidden = true;
       clearSelection();
     }
     if (e.key === '0') fitAll();

@@ -3,7 +3,7 @@
   "name": "History Web",
   "version": "1.0.0",
   "description": "閲覧履歴をサムネイルの木として1つのタブに表示し、そこからページを開いたり戻ったりできるブラウザ拡張。",
-  "permissions": ["tabs", "webNavigation", "storage", "unlimitedStorage", "favicon"],
+  "permissions": ["tabs", "webNavigation", "storage", "unlimitedStorage", "favicon", "history"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "action": { "default_title": "履歴グラフを開く" },

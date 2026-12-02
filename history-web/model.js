@@ -28,6 +28,10 @@ const HistoryModel = (() => {
       }
     }
     delete st.nodes[id];
+    // 過去の履歴を読み込み直したときに、消したカードが戻ってこないよう覚えておく
+    st.ignored = st.ignored || [];
+    st.ignored.push(node.visitId ? node.visitId : 'u:' + node.time + '|' + node.url);
+    if (st.ignored.length > 20000) st.ignored = st.ignored.slice(-20000);
     for (const t of Object.keys(st.tabCurrent || {})) if (st.tabCurrent[t] === id) delete st.tabCurrent[t];
     for (const t of Object.keys(st.tabStack || {})) st.tabStack[t] = st.tabStack[t].filter((x) => x !== id);
     for (const t of Object.keys(st.pendingOpen || {})) if (st.pendingOpen[t] === id) delete st.pendingOpen[t];

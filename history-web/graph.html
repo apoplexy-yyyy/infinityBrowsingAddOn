@@ -26,6 +26,14 @@
       <span id="count"></span>
     </div>
     <div class="tools">
+      <button id="importBtn" type="button" title="ブラウザに残っている過去の履歴を読み込む">過去の履歴 ▾</button>
+      <div id="importMenu" hidden>
+        <div class="menu-title">ブラウザの履歴から読み込む</div>
+        <button type="button" data-days="1">直近 1 日</button>
+        <button type="button" data-days="7">直近 1 週間</button>
+        <button type="button" data-days="30">直近 30 日</button>
+        <button type="button" data-days="90">直近 90 日</button>
+      </div>
       <button id="latest" type="button" title="最後に見たページへ">最新</button>
       <button id="fit" type="button" title="全体を表示">全体</button>
       <button id="clear" type="button" class="danger" title="履歴をすべて消去">消去</button>
@@ -43,6 +51,8 @@
     <p>まだ履歴がありません。</p>
     <p class="sub">ページを開くと、ここにサムネイルがつながって表示されます。</p>
   </div>
+
+  <div id="toast" hidden></div>
 
   <div id="hint">ドラッグで移動 ・ ホイールで拡大縮小 ・ クリックで開く ・ Ctrl / Shift + クリックで選んでグループに</div>
 

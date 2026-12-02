@@ -19,12 +19,13 @@ function serial(fn) {
 }
 
 async function load() {
-  const { nodes = {}, seq = 0, groups = {} } = await chrome.storage.local.get(['nodes', 'seq', 'groups']);
+  const { nodes = {}, seq = 0, groups = {}, ignored = [] } = await chrome.storage.local.get(['nodes', 'seq', 'groups', 'ignored']);
   const s = await chrome.storage.session.get(['tabCurrent', 'tabStack', 'pendingOpen', 'openerNode']);
   return {
     nodes,
     seq,
     groups,
+    ignored, // 消したカード(過去の履歴を読み込み直しても戻さない)
     tabCurrent: s.tabCurrent || {}, // tabId -> いま表示しているノード
     tabStack: s.tabStack || {}, // tabId -> そのタブで通ったノード(戻る/進む用)
     pendingOpen: s.pendingOpen || {}, // tabId -> 履歴ページから開いたノード
@@ -33,7 +34,7 @@ async function load() {
 }
 
 async function save(st, { nodes = true } = {}) {
-  if (nodes) await chrome.storage.local.set({ nodes: st.nodes, seq: st.seq, groups: st.groups });
+  if (nodes) await chrome.storage.local.set({ nodes: st.nodes, seq: st.seq, groups: st.groups, ignored: st.ignored });
   await chrome.storage.session.set({
     tabCurrent: st.tabCurrent,
     tabStack: st.tabStack,
@@ -229,8 +230,16 @@ async function handleCapture(sender, withContext, store) {
   const node = st.nodes[id];
   if (store && node && sameUrl(node.url, sender.url)) {
     try {
-      await ThumbDB.put(id, await shrink(full));
+      const small = await shrink(full);
+      await ThumbDB.put(id, small);
       chrome.runtime.sendMessage({ type: 'thumb', id }).catch(() => {});
+      // 過去の履歴から読み込んだ同じページのカードにも、サムネイルがなければ使う
+      const same = Object.values(st.nodes).filter((n) => n.imported && n.id !== id && sameUrl(n.url, node.url)).slice(0, 20);
+      for (const n of same) {
+        if (await ThumbDB.get(n.id).catch(() => true)) continue;
+        await ThumbDB.put(n.id, small);
+        chrome.runtime.sendMessage({ type: 'thumb', id: n.id }).catch(() => {});
+      }
     } catch (e) {
       console.warn('[history-web] thumbnail', e);
     }
@@ -298,12 +307,95 @@ async function clearHistory() {
     const st = await load();
     st.nodes = {};
     st.groups = {};
+    st.ignored = [];
     st.tabCurrent = {};
     st.tabStack = {};
     st.pendingOpen = {};
     st.openerNode = {};
     await save(st);
     await ThumbDB.clear();
+  });
+}
+
+// ---- 過去の履歴の読み込み ----
+
+const IMPORT_LIMIT = 2000; // 1回に読み込む訪問の上限(多すぎると履歴ページが重くなる)
+const ROOT_TRANSITIONS = new Set(['typed', 'auto_bookmark', 'generated', 'keyword', 'keyword_generated', 'start_page', 'auto_toplevel']);
+
+async function collectVisits(startTime) {
+  const items = await chrome.history.search({ text: '', startTime, maxResults: 100000 });
+  const pages = items.filter((it) => isWeb(it.url) && !it.url.startsWith(GRAPH_URL));
+  const visits = [];
+  for (let i = 0; i < pages.length; i += 25) {
+    const chunk = pages.slice(i, i + 25);
+    const lists = await Promise.all(chunk.map((it) => chrome.history.getVisits({ url: it.url }).catch(() => [])));
+    lists.forEach((list, k) => {
+      for (const v of list) {
+        if (v.visitTime < startTime || v.transition === 'reload') continue;
+        if (v.isLocal === false) continue; // 他の端末から同期された訪問は除く
+        visits.push({ id: String(v.visitId), ref: String(v.referringVisitId || 0), time: v.visitTime, transition: v.transition, url: chunk[k].url, title: chunk[k].title || '' });
+      }
+    });
+  }
+  visits.sort((a, b) => a.time - b.time);
+  return visits;
+}
+
+async function importHistory(days) {
+  const startTime = Date.now() - Math.max(1, Math.min(90, Number(days) || 1)) * 86400e3;
+  const all = await collectVisits(startTime);
+  const visits = all.slice(-IMPORT_LIMIT); // 多いときは新しい方から
+  return serial(async () => {
+    const st = await load();
+    // すでにあるカード: 読み込み済みの訪問と、拡張が記録した同じページ・ほぼ同じ時刻の訪問
+    const byVisit = new Map();
+    const liveByUrl = new Map();
+    for (const n of Object.values(st.nodes)) {
+      if (n.visitId) byVisit.set(n.visitId, n.id);
+      else {
+        const key = stripHash(n.url);
+        if (!liveByUrl.has(key)) liveByUrl.set(key, []);
+        liveByUrl.get(key).push(n);
+      }
+    }
+    const ignoredVisits = new Set();
+    const ignoredLive = new Map();
+    for (const x of st.ignored || []) {
+      if (!x.startsWith('u:')) ignoredVisits.add(x);
+      else {
+        const bar = x.indexOf('|');
+        const key = stripHash(x.slice(bar + 1));
+        if (!ignoredLive.has(key)) ignoredLive.set(key, []);
+        ignoredLive.get(key).push(Number(x.slice(2, bar)));
+      }
+    }
+    let added = 0;
+    let existing = 0;
+    for (const v of visits) {
+      const deletedLive = (ignoredLive.get(stripHash(v.url)) || []).some((t) => Math.abs(t - v.time) < 10000);
+      if (ignoredVisits.has(v.id) || deletedLive) continue;
+      if (byVisit.has(v.id)) {
+        existing++;
+        continue;
+      }
+      const live = (liveByUrl.get(stripHash(v.url)) || []).find((n) => Math.abs(n.time - v.time) < 10000);
+      if (live) {
+        // 拡張を入れる前のページから来ていたなら、そのカードにつなぐ
+        const ref = byVisit.get(v.ref);
+        if (!live.parentId && ref && ref !== live.id && !ROOT_TRANSITIONS.has(v.transition)) live.parentId = ref;
+        byVisit.set(v.id, live.id);
+        existing++;
+        continue;
+      }
+      let parentId = null;
+      if (!ROOT_TRANSITIONS.has(v.transition) && v.ref !== '0') parentId = byVisit.get(v.ref) || null;
+      const id = 'n' + (++st.seq);
+      st.nodes[id] = { id, url: v.url, title: v.title, parentId, tabId: null, time: v.time, visitId: v.id, imported: true };
+      byVisit.set(v.id, id);
+      added++;
+    }
+    await save(st);
+    return { added, existing, total: all.length, limited: all.length > visits.length };
   });
 }
 
@@ -338,6 +430,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return reply(chrome.tabs.get(msg.tabId).then(focusTab));
     case 'clearHistory':
       return reply(clearHistory());
+    case 'importHistory':
+      return reply(importHistory(msg.days));
     case 'deleteNode':
       return reply(edit((st) => HistoryModel.deleteNode(st, msg.id)));
     case 'setGroup':

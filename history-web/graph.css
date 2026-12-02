@@ -309,6 +309,42 @@ button.danger:hover { background: #6b2a33; }
 }
 #groupMenu button.muted { color: #8a90a0; }
 
+.tools { position: relative; }
+#importMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 220px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #1d212c;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .08);
+}
+#importMenu[hidden] { display: none; }
+#importMenu button { text-align: left; background: transparent; }
+#importMenu button:hover { background: #2a2f3c; }
+.menu-title { padding: 6px 12px 4px; color: #8a90a0; font-size: 12px; }
+#importBtn:disabled { opacity: .6; cursor: progress; }
+
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 56px;
+  z-index: 40;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(36, 44, 66, .96);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .4), 0 0 0 1px rgba(122, 162, 255, .4);
+  font-size: 13px;
+}
+#toast[hidden] { display: none; }
+
 #empty {
   position: fixed;
   inset: 0;
@@ -335,4 +371,10 @@ button.danger:hover { background: #6b2a33; }
   color: #8a90a0;
   font-size: 12px;
   pointer-events: none;
+}
+
+#bar button, .brand { white-space: nowrap; }
+@media (max-width: 600px) {
+  #count, #hint { display: none; }
+  .brand { font-size: 0; gap: 0 !important; padding: 8px 10px !important; }
 }
