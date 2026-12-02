@@ -64,6 +64,88 @@ html, body {
 }
 .card.live .thumb { box-shadow: 0 8px 24px rgba(0, 0, 0, .4), 0 0 0 2px #7aa2ff; }
 .card.recent .thumb { box-shadow: 0 8px 24px rgba(0, 0, 0, .4), 0 0 0 3px #ffd36a; }
+.card.selected .thumb { box-shadow: 0 8px 24px rgba(0, 0, 0, .4), 0 0 0 4px #fff; transform: translateY(-2px); }
+.card.selected .thumb::after {
+  content: "✓";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  background: rgba(20, 24, 34, .8);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+}
+.card[hidden] { display: none; }
+
+/* カード右上の × */
+.card .del {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(20, 24, 34, .78);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity .12s, background .12s;
+}
+.card:hover .del,
+.card .del:focus-visible { opacity: 1; }
+.card .del:hover { background: #c8414f; }
+@media (hover: none) { .card .del { opacity: .85; } }
+
+/* グループの枠 */
+#groups { position: absolute; left: 0; top: 0; }
+.group {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 18px;
+  border: 2px solid color-mix(in srgb, var(--gc) 55%, transparent);
+  background: color-mix(in srgb, var(--gc) 9%, transparent);
+}
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 10px 0 8px;
+}
+.group-head .name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--gc);
+  font-size: 17px;
+  font-weight: 700;
+  cursor: text;
+}
+.group-head .gcount { flex: none; color: #8a90a0; font-size: 12px; }
+.group-head button {
+  flex: none;
+  padding: 4px 8px;
+  background: transparent;
+  color: #b8bdcb;
+  font-size: 14px;
+}
+.group-head button:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.group-head .rename { margin-left: auto; }
+.group-head .ungroup:hover { background: #6b2a33; }
+.group.collapsed { border-style: dashed; }
 
 .thumb img.shot {
   display: block;
@@ -117,7 +199,7 @@ html, body {
 .card .live-dot {
   position: absolute;
   top: 8px;
-  right: 8px;
+  left: 8px;
   padding: 2px 7px;
   border-radius: 9px;
   background: #7aa2ff;
@@ -177,6 +259,55 @@ button {
 }
 button:hover { background: #363c4c; }
 button.danger:hover { background: #6b2a33; }
+
+#selbar {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 12px;
+  background: rgba(36, 44, 66, .95);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .4), 0 0 0 1px rgba(122, 162, 255, .5);
+}
+#selbar[hidden] { display: none; }
+#selcount { font-size: 13px; white-space: nowrap; }
+#selbar > button { white-space: nowrap; }
+@media (max-width: 720px) { #selbar { top: 70px; } }
+#groupBtn { background: #7aa2ff; color: #0d1220; font-weight: 600; }
+#groupBtn:hover { background: #9bb9ff; }
+#groupMenu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 6px;
+  border-radius: 12px;
+  background: #1d212c;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5), 0 0 0 1px rgba(255, 255, 255, .08);
+}
+#groupMenu[hidden] { display: none; }
+#groupMenu button { text-align: left; background: transparent; }
+#groupMenu button:hover { background: #2a2f3c; }
+#groupMenu button.existing::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 3px;
+  background: var(--gc);
+}
+#groupMenu button.muted { color: #8a90a0; }
 
 #empty {
   position: fixed;

@@ -9,6 +9,7 @@
 <body>
   <div id="viewport">
     <div id="world">
+      <div id="groups"></div>
       <svg id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
       <div id="cards"></div>
     </div>
@@ -31,14 +32,22 @@
     </div>
   </header>
 
+  <div id="selbar" hidden>
+    <span id="selcount"></span>
+    <button id="groupBtn" type="button">グループに入れる ▾</button>
+    <button id="unselect" type="button">選択をやめる</button>
+    <div id="groupMenu" hidden></div>
+  </div>
+
   <div id="empty" hidden>
     <p>まだ履歴がありません。</p>
     <p class="sub">ページを開くと、ここにサムネイルがつながって表示されます。</p>
   </div>
 
-  <div id="hint">ドラッグで移動 ・ ホイールで拡大縮小 ・ クリックで開く</div>
+  <div id="hint">ドラッグで移動 ・ ホイールで拡大縮小 ・ クリックで開く ・ Ctrl / Shift + クリックで選んでグループに</div>
 
   <script src="db.js"></script>
+  <script src="model.js"></script>
   <script src="graph.js"></script>
 </body>
 </html>

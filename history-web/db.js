@@ -29,6 +29,7 @@ const ThumbDB = (() => {
   return {
     get: (id) => run('readonly', (s) => s.get(id)),
     put: (id, dataUrl) => run('readwrite', (s) => s.put(dataUrl, id)),
+    delete: (id) => run('readwrite', (s) => s.delete(id)),
     clear: () => run('readwrite', (s) => s.clear()),
     async getAll() {
       const db = await open();

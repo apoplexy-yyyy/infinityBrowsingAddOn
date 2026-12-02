@@ -1,4 +1,4 @@
-importScripts('db.js');
+importScripts('db.js', 'model.js');
 
 const GRAPH_URL = chrome.runtime.getURL('graph.html');
 const STACK_LIMIT = 100;
@@ -19,11 +19,12 @@ function serial(fn) {
 }
 
 async function load() {
-  const { nodes = {}, seq = 0 } = await chrome.storage.local.get(['nodes', 'seq']);
+  const { nodes = {}, seq = 0, groups = {} } = await chrome.storage.local.get(['nodes', 'seq', 'groups']);
   const s = await chrome.storage.session.get(['tabCurrent', 'tabStack', 'pendingOpen', 'openerNode']);
   return {
     nodes,
     seq,
+    groups,
     tabCurrent: s.tabCurrent || {}, // tabId -> いま表示しているノード
     tabStack: s.tabStack || {}, // tabId -> そのタブで通ったノード(戻る/進む用)
     pendingOpen: s.pendingOpen || {}, // tabId -> 履歴ページから開いたノード
@@ -32,7 +33,7 @@ async function load() {
 }
 
 async function save(st, { nodes = true } = {}) {
-  if (nodes) await chrome.storage.local.set({ nodes: st.nodes, seq: st.seq });
+  if (nodes) await chrome.storage.local.set({ nodes: st.nodes, seq: st.seq, groups: st.groups });
   await chrome.storage.session.set({
     tabCurrent: st.tabCurrent,
     tabStack: st.tabStack,
@@ -213,7 +214,7 @@ async function shrink(dataUrl) {
   });
 }
 
-async function handleCapture(sender, withContext) {
+async function handleCapture(sender, withContext, store) {
   const tab = sender.tab;
   if (!tab || sender.frameId !== 0) return null;
   const live = await chrome.tabs.get(tab.id).catch(() => null);
@@ -226,7 +227,7 @@ async function handleCapture(sender, withContext) {
   const st = await serial(load);
   const id = st.tabCurrent[tab.id];
   const node = st.nodes[id];
-  if (node && sameUrl(node.url, sender.url)) {
+  if (store && node && sameUrl(node.url, sender.url)) {
     try {
       await ThumbDB.put(id, await shrink(full));
       chrome.runtime.sendMessage({ type: 'thumb', id }).catch(() => {});
@@ -266,17 +267,21 @@ async function showGraph(fromTab) {
   await chrome.tabs.create(opts);
 }
 
-function openNode(id, graphTab) {
+// active が false のときは裏で開くだけにして、タブ ID を返す(表に出すのは focusTab で)
+function openNode(id, graphTab, active = true) {
   return serial(async () => {
     const st = await load();
     const node = st.nodes[id];
-    if (!node) return;
+    if (!node) return null;
     const tabId = Object.keys(st.tabCurrent).find((t) => st.tabCurrent[t] === id);
     if (tabId) {
       const tab = await chrome.tabs.get(Number(tabId)).catch(() => null);
-      if (tab) return focusTab(tab);
+      if (tab) {
+        if (active) await focusTab(tab);
+        return tab.id;
+      }
     }
-    const opts = { url: node.url, active: true };
+    const opts = { url: node.url, active };
     if (graphTab) {
       opts.windowId = graphTab.windowId;
       opts.index = graphTab.index + 1;
@@ -284,6 +289,7 @@ function openNode(id, graphTab) {
     const tab = await chrome.tabs.create(opts);
     st.pendingOpen[tab.id] = id;
     await save(st, { nodes: false });
+    return tab.id;
   });
 }
 
@@ -291,12 +297,23 @@ async function clearHistory() {
   await serial(async () => {
     const st = await load();
     st.nodes = {};
+    st.groups = {};
     st.tabCurrent = {};
     st.tabStack = {};
     st.pendingOpen = {};
     st.openerNode = {};
     await save(st);
     await ThumbDB.clear();
+  });
+}
+
+// 履歴ページからの編集(カードの削除とグループ)
+function edit(fn) {
+  return serial(async () => {
+    const st = await load();
+    const removed = fn(st) || [];
+    await save(st);
+    for (const id of Array.isArray(removed) ? removed : []) await ThumbDB.delete(id).catch(() => {});
   });
 }
 
@@ -312,13 +329,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   };
   switch (msg && msg.type) {
     case 'capture':
-      return reply(handleCapture(sender, !!msg.withContext));
+      return reply(handleCapture(sender, !!msg.withContext, msg.store !== false));
     case 'showGraph':
       return reply(showGraph(sender.tab));
     case 'openNode':
-      return reply(openNode(msg.id, sender.tab));
+      return reply(openNode(msg.id, sender.tab, msg.active !== false));
+    case 'focusTab':
+      return reply(chrome.tabs.get(msg.tabId).then(focusTab));
     case 'clearHistory':
       return reply(clearHistory());
+    case 'deleteNode':
+      return reply(edit((st) => HistoryModel.deleteNode(st, msg.id)));
+    case 'setGroup':
+      return reply(edit((st) => { HistoryModel.setGroup(st, msg.ids || [], msg.target); }));
+    case 'updateGroup':
+      return reply(edit((st) => { HistoryModel.updateGroup(st, msg.id, msg.patch || {}); }));
+    case 'deleteGroup':
+      return reply(edit((st) => { HistoryModel.deleteGroup(st, msg.id); }));
   }
   return false;
 });

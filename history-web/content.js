@@ -79,6 +79,12 @@
       svg.lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
       svg.lines path { fill: none; stroke: #7aa2ff; stroke-width: 2.5; stroke-linecap: round; }
       .parent { opacity: .45; }
+      .loading {
+        position: absolute; left: 0; top: 0; height: 3px; width: 30%;
+        background: #7aa2ff; opacity: 0; transition: opacity .2s;
+      }
+      .loading.on { opacity: 1; animation: hw-load 1.1s ease-in-out infinite; }
+      @keyframes hw-load { 0% { left: -30%; } 100% { left: 100%; } }
     </style>
     <button class="btn" type="button" title="履歴グラフに戻る">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -147,14 +153,17 @@
 
   let busy = false; // リンクのアニメーション中
 
-  async function capture(withContext) {
+  // store: サムネイルとして保存するか。保存するときはボタンが写らないよう隠してから撮る
+  async function capture(withContext, store = true) {
     if (!alive()) return null;
-    btn.style.visibility = 'hidden';
-    await nextFrame();
+    if (store) {
+      btn.style.visibility = 'hidden';
+      await nextFrame();
+    }
     try {
-      return await send({ type: 'capture', withContext });
+      return await send({ type: 'capture', withContext, store });
     } finally {
-      btn.style.visibility = '';
+      if (store && !busy) btn.style.visibility = '';
     }
   }
 
@@ -204,6 +213,40 @@
     if (url.href.split('#')[0] === here) return false; // 同じページ内の移動
     return true;
   }
+
+  // リンクに乗ったら先に画面を撮っておき、クリックしたらすぐ動き出せるようにする
+  let shotCache = null;
+  let preTimer = 0;
+  let prePending = null;
+  let lastPre = 0;
+  const viewKey = () => [location.href, scrollX, scrollY, innerWidth, innerHeight].join('|');
+  const freshShot = () => (shotCache && shotCache.key === viewKey() && Date.now() - shotCache.time < 8000 ? shotCache.shot : null);
+
+  function precapture() {
+    if (busy || prePending || freshShot() || document.visibilityState !== 'visible' || !alive()) return prePending;
+    if (Date.now() - lastPre < 600) return null; // captureVisibleTab の回数制限に配慮
+    lastPre = Date.now();
+    const key = viewKey();
+    prePending = capture(true, false).then((shot) => {
+      if (shot && shot.full && key === viewKey()) shotCache = { key, shot, time: Date.now() };
+      return shot;
+    }).finally(() => { prePending = null; });
+    return prePending;
+  }
+
+  const plainLink = (e) => {
+    const a = findLink(e);
+    return a && shouldAnimate({ defaultPrevented: false, button: 0 }, a) ? a : null;
+  };
+  addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse' || reducedMotion.matches || !plainLink(e)) return;
+    clearTimeout(preTimer);
+    preTimer = setTimeout(precapture, 90);
+  }, true);
+  addEventListener('pointerdown', (e) => {
+    if (e.button === 0 && !reducedMotion.matches && plainLink(e)) precapture();
+  }, true);
+  addEventListener('scroll', () => { shotCache = null; }, { passive: true, capture: true });
 
   addEventListener('click', (e) => {
     if (busy || reducedMotion.matches || !alive()) return;
@@ -258,8 +301,13 @@
     const H = innerHeight;
     const go = () => location.assign(href);
 
-    // 1. いまの画面を撮る(遅いときは撮らずに進む)
-    const shot = await Promise.race([capture(true), sleep(450).then(() => null)]);
+    // 1. いまの画面(リンクに乗ったときに撮ってあればそれを使う。遅いときは撮らずに進む)
+    let shot = freshShot();
+    if (!shot) {
+      const pending = prePending || capture(true, false);
+      shot = await Promise.race([pending, sleep(250).then(() => null)]);
+    }
+    shotCache = null;
 
     const overlay = document.createElement('div');
     overlay.className = 'overlay';
@@ -331,12 +379,17 @@
     rect(next, nextR);
     next.style.opacity = '0';
     next.appendChild(makePlaceholder(label, href));
+    const bar = document.createElement('div');
+    bar.className = 'loading';
+    next.appendChild(bar);
     const nextLabel = makeLabel(label || hostOf(href), nextR);
     nextLabel.style.opacity = '0';
     overlay.append(next, nextLabel);
 
     root.appendChild(overlay);
     btn.style.visibility = 'hidden';
+    // アニメーションを待たずに裏で読み込みを始める。読み込めた時点で新しいページに切り替わる
+    go();
 
     const total = newEdge.getTotalLength();
     newEdge.style.strokeDasharray = String(total);
@@ -345,24 +398,24 @@
 
     // 2. 画面が縮んでカードになる
     await nextFrame();
-    setTransition(cur, 340);
+    setTransition(cur, 260);
     rect(cur, curR);
     cur.style.borderRadius = '10px';
     svg.querySelectorAll('path.parent').forEach((p) => {
-      p.style.transition = 'opacity .3s';
+      p.style.transition = 'opacity .25s';
       p.style.opacity = '1';
     });
-    await sleep(340);
+    await sleep(230);
     curLabel.style.opacity = '1';
 
     // 3. 右へ線が伸びて、新しいカードが現れる
-    newEdge.style.transition = 'stroke-dashoffset 220ms ease-out';
+    newEdge.style.transition = 'stroke-dashoffset 160ms ease-out';
     newEdge.style.strokeDashoffset = '0';
-    await sleep(150);
-    setTransition(next, 200);
+    await sleep(90);
+    setTransition(next, 150);
     next.style.opacity = '1';
     nextLabel.style.opacity = '1';
-    await sleep(220);
+    await sleep(140);
 
     // 4. 新しいカードが画面いっぱいに広がり、実際に移動する
     for (const el of overlay.querySelectorAll('.label, .card')) {
@@ -373,19 +426,21 @@
     }
     svg.style.transition = 'opacity .2s';
     svg.style.opacity = '0';
-    setTransition(next, 320);
+    setTransition(next, 240);
     next.style.zIndex = '2';
     rect(next, full);
     next.style.borderRadius = '0';
-    await sleep(320);
-    go();
+    await sleep(240);
+    bar.classList.add('on'); // まだ読み込み中なら、読み込み中の表示のまま待つ
 
-    // 移動しなかった(ダウンロードなど)ときは元に戻す
-    setTimeout(() => {
+    // 移動しなかった(ダウンロードやキャンセル)ときは元に戻す。クリックでも閉じられる
+    const dismiss = () => {
       if (!overlay.isConnected) return;
       overlay.style.opacity = '0';
       setTimeout(() => cleanup(overlay), 260);
-    }, 2500);
+    };
+    overlay.addEventListener('click', dismiss);
+    setTimeout(dismiss, 10000);
   }
 
   function cleanup(overlay) {
